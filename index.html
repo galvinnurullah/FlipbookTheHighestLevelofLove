@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flipbook PDF</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f131a;
+      color: #f3f4f6;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px 10px;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #1b212d;
+      padding: 6px 14px;
+      border-radius: 10px;
+      border: 1px solid #2e3748;
+      flex-shrink: 0;
+      z-index: 20;
+    }
+
+    button {
+      background: #2b3446;
+      color: #ffffff;
+      border: 1px solid #3f4b63;
+      padding: 6px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      background: #3a465e;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .status {
+      font-size: 13px;
+      color: #cbd5e1;
+      min-width: 135px;
+      text-align: center;
+    }
+
+    .stage {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .scaler {
+      transform-origin: center center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+    }
+
+    .book-scene {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 2600px;
+      user-select: none;
+      touch-action: pan-y;
+      filter: drop-shadow(0 20px 38px rgba(0, 0, 0, 0.6));
+    }
+
+    .spread {
+      display: flex;
+      background: #ffffff;
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Bayangan punggung buku di tengah saat mode 2 halaman */
+    .spread.two-page::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 36px;
+      transform: translateX(-50%);
+      background: linear-gradient(
+        to right,
+        rgba(0, 0, 0, 0.16),
+        rgba(0, 0, 0, 0.03) 45%,
+        rgba(0, 0, 0, 0.18) 50%,
+        rgba(0, 0, 0, 0.03) 55%,
+        rgba(0, 0, 0, 0.16)
+      );
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .page-slot {
+      position: relative;
+      background: #ffffff;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .page-slot img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    /* Lembaran 3D yang benar-benar berputar saat membalik */
+    .flip-leaf {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      transform-style: preserve-3d;
+      z-index: 15;
+      pointer-events: none;
+    }
+
+    .flip-leaf.forward {
+      right: 0;
+      transform-origin: left center;
+      animation: turnForward 0.65s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+    }
+
+    .flip-leaf.backward {
+      left: 0;
+      transform-origin: right center;
+      animation: turnBackward 0.65s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+    }
+
+    .leaf-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      background: #ffffff;
+      overflow: hidden;
+    }
+
+    .leaf-face img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .leaf-face.back {
+      transform: rotateY(180deg);
+    }
+
+    .leaf-face::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        to right,
+        rgba(0, 0, 0, 0.25),
+        rgba(255, 255, 255, 0.08) 50%,
+        rgba(0, 0, 0, 0.25)
+      );
+      pointer-events: none;
+    }
+
+    @keyframes turnForward {
+      0% {
+        transform: rotateY(0deg);
+        box-shadow: -4px 0 18px rgba(0, 0, 0, 0.25);
+      }
+      50% {
+        box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+      }
+      100% {
+        transform: rotateY(-180deg);
+        box-shadow: 4px 0 18px rgba(0, 0, 0, 0.25);
+      }
+    }
+
+    @keyframes turnBackward {
+      0% {
+        transform: rotateY(0deg);
+        box-shadow: 4px 0 18px rgba(0, 0, 0, 0.25);
+      }
+      50% {
+        box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+      }
+      100% {
+        transform: rotateY(180deg);
+        box-shadow: -4px 0 18px rgba(0, 0, 0, 0.25);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="prevBtn" type="button" disabled>← Sebelumnya</button>
+    <span id="pageInfo" class="status">Memuat...</span>
+    <button id="nextBtn" type="button" disabled>Berikutnya →</button>
+    <button id="fullscreenBtn" type="button">⛶ Full Screen</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="scaler" id="scaler">
+      <div class="book-scene" id="bookScene">
+        <div class="spread" id="spread"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.149/build/pdf.min.mjs";
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.149/build/pdf.worker.min.mjs";
+
+    const stageEl = document.getElementById("stage");
+    const scalerEl = document.getElementById("scaler");
+    const bookSceneEl = document.getElementById("bookScene");
+    const spreadEl = document.getElementById("spread");
+    const pageInfoEl = document.getElementById("pageInfo");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const fullscreenBtn = document.getElementById("fullscreenBtn");
+
+    let pages = [];
+    let pageW = 800;
+    let pageH = 600;
+    let currentPage = 0;
+    let isSingleMode = false;
+    let isAnimating = false;
+
+    async function loadPdf(url) {
+      const pdf = await pdfjsLib.getDocument(url).promise;
+      const firstPage = await pdf.getPage(1);
+      const baseViewport = firstPage.getViewport({ scale: 1 });
+      pageW = Math.round(baseViewport.width);
+      pageH = Math.round(baseViewport.height);
+
+      const scale = window.innerWidth < 768 ? 1.2 : 1.65;
+      const rendered = [];
+
+      for (let i = 1; i <= pdf.numPages; i++) {
+        pageInfoEl.textContent = `Merender ${i} / ${pdf.numPages}...`;
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+
+        const ctx = canvas.getContext("2d");
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        rendered.push(canvas.toDataURL("image/jpeg", 0.9));
+      }
+
+      pages = rendered;
+      renderSpread();
+      updateScale();
+    }
+
+    function getMode() {
+      return window.innerWidth < 860;
+    }
+
+    function createPageSlot(idx) {
+      const slot = document.createElement("div");
+      slot.className = "page-slot";
+      slot.style.width = `${pageW}px`;
+      slot.style.height = `${pageH}px`;
+
+      const img = document.createElement("img");
+      img.src = pages[idx];
+      img.alt = `Halaman ${idx + 1}`;
+      slot.appendChild(img);
+      return slot;
+    }
+
+    function renderSpread() {
+      if (!pages.length) return;
+
+      const nextSingle = getMode();
+      if (nextSingle !== isSingleMode) {
+        isSingleMode = nextSingle;
+        if (!isSingleMode && currentPage % 2 === 1) {
+          currentPage = Math.max(0, currentPage - 1);
+        }
+      }
+
+      spreadEl.innerHTML = "";
+      spreadEl.classList.toggle("two-page", !isSingleMode);
+
+      const indices = isSingleMode
+        ? [currentPage]
+        : [currentPage, currentPage + 1].filter((idx) => idx < pages.length);
+
+      for (const idx of indices) {
+        spreadEl.appendChild(createPageSlot(idx));
+      }
+
+      if (isSingleMode) {
+        pageInfoEl.textContent = `Halaman ${currentPage + 1} dari ${pages.length}`;
+        prevBtn.disabled = isAnimating || currentPage <= 0;
+        nextBtn.disabled = isAnimating || currentPage >= pages.length - 1;
+      } else {
+        const rightIdx = currentPage + 1;
+        const label =
+          rightIdx < pages.length
+            ? `Halaman ${currentPage + 1}–${rightIdx + 1} dari ${pages.length}`
+            : `Halaman ${currentPage + 1} dari ${pages.length}`;
+        pageInfoEl.textContent = label;
+        prevBtn.disabled = isAnimating || currentPage <= 0;
+        nextBtn.disabled = isAnimating || rightIdx >= pages.length - 1;
+      }
+
+      updateScale();
+    }
+
+    function updateScale() {
+      if (!pages.length) return;
+
+      const cols = isSingleMode ? 1 : Math.min(2, pages.length - currentPage);
+      const naturalW = pageW * Math.max(1, cols);
+      const naturalH = pageH;
+
+      const availW = Math.max(120, stageEl.clientWidth - 16);
+      const availH = Math.max(120, stageEl.clientHeight - 12);
+
+      const scale = Math.min(availW / naturalW, availH / naturalH);
+      scalerEl.style.transform = `scale(${scale})`;
+    }
+
+    function animateFlip(direction) {
+      if (!pages.length || isAnimating) return;
+
+      const step = isSingleMode ? 1 : 2;
+      const targetPage =
+        direction === "next"
+          ? currentPage + step
+          : currentPage - step;
+
+      if (targetPage < 0 || targetPage >= pages.length) return;
+
+      isAnimating = true;
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+
+      const leaf = document.createElement("div");
+      leaf.className = `flip-leaf ${direction === "next" ? "forward" : "backward"}`;
+      leaf.style.width = `${pageW}px`;
+      leaf.style.height = `${pageH}px`;
+
+      const frontIdx =
+        direction === "next"
+          ? Math.min(pages.length - 1, currentPage + (isSingleMode ? 0 : 1))
+          : currentPage;
+
+      const backIdx =
+        direction === "next"
+          ? Math.min(pages.length - 1, targetPage)
+          : Math.min(pages.length - 1, targetPage + (isSingleMode ? 0 : 1));
+
+      const frontFace = document.createElement("div");
+      frontFace.className = "leaf-face front";
+      const frontImg = document.createElement("img");
+      frontImg.src = pages[frontIdx];
+      frontFace.appendChild(frontImg);
+
+      const backFace = document.createElement("div");
+      backFace.className = "leaf-face back";
+      const backImg = document.createElement("img");
+      backImg.src = pages[backIdx];
+      backFace.appendChild(backImg);
+
+      leaf.appendChild(frontFace);
+      leaf.appendChild(backFace);
+      bookSceneEl.appendChild(leaf);
+
+      setTimeout(() => {
+        currentPage = targetPage;
+        renderSpread();
+      }, 260);
+
+      leaf.addEventListener(
+        "animationend",
+        () => {
+          leaf.remove();
+          isAnimating = false;
+          renderSpread();
+        },
+        { once: true }
+      );
+    }
+
+    // Fitur Full Screen
+    function isFullscreen() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function updateFullscreenBtn() {
+      fullscreenBtn.textContent = isFullscreen() ? "✕ Keluar Full" : "⛶ Full Screen";
+    }
+
+    fullscreenBtn.addEventListener("click", async () => {
+      try {
+        if (!isFullscreen()) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) {
+            await el.requestFullscreen();
+          } else if (el.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+          }
+        } else {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        }
+      } catch (err) {
+        console.error("Fullscreen gagal:", err);
+      }
+      updateFullscreenBtn();
+    });
+
+    document.addEventListener("fullscreenchange", updateFullscreenBtn);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenBtn);
+
+    prevBtn.addEventListener("click", () => animateFlip("prev"));
+    nextBtn.addEventListener("click", () => animateFlip("next"));
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") animateFlip("next");
+      if (e.key === "ArrowLeft") animateFlip("prev");
+      if (e.key === "f" || e.key === "F") fullscreenBtn.click();
+    });
+
+    let touchStartX = 0;
+    stageEl.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+    }, { passive: true });
+
+    stageEl.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(dx) > 45) {
+        if (dx < 0) animateFlip("next");
+        else animateFlip("prev");
+      }
+    }, { passive: true });
+
+    const resizeObserver = new ResizeObserver(() => {
+      updateScale();
+    });
+    resizeObserver.observe(stageEl);
+
+    try {
+      await loadPdf("buku.pdf");
+    } catch (err) {
+      pageInfoEl.textContent = "Gagal memuat buku.pdf";
+      console.error(err);
+    }
+  </script>
+</body>
+</html>
